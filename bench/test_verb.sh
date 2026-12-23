@@ -439,6 +439,46 @@ TMPDIR="$scratch" TMP="$scratch" TEMP="$scratch" "$IYI" test math_test.iyi > tmp
 left="$(ls -A "$scratch")"
 [ -z "$left" ] || { echo "a test left behind:"; echo "$left"; exit 1; }
 
+# Windows can hold a program for a moment after it exits, and refuses its
+# delete then. The refusal, raised out of the runner's cleanup, ended the
+# whole run: no test had a verdict, the ones that had passed included.
+# A reader holds the first test's program until 300 ms after it is done,
+# which the runner waits out, and then for 5 s, past the two seconds it
+# waits: both tests have their verdict either way.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN* | Windows_NT)
+    step "a test's program held past its exit costs no test its verdict"
+    printf 'i = 0\nwhile i < 3000 && !File.exists?("held.flag")\n  sleep 20\n  i = i + 1\nend\nFile.write("done.flag", "")\n' > held_test.iyi
+    for hold in 300 5000; do
+      rm -rf "$scratch" held.flag done.flag
+      mkdir -p "$scratch"
+      # Bounded at every wait: two minutes for the program, one for its end.
+      powershell -NoProfile -Command "
+        \$f = \$null
+        for (\$i = 0; \$i -lt 4800 -and -not \$f; \$i++) {
+          Start-Sleep -Milliseconds 25
+          \$e = Get-ChildItem '$(cygpath -w "$scratch")\\iyi-test*.exe' | Select-Object -First 1
+          if (\$e) { try { \$f = [IO.File]::Open(\$e.FullName, 'Open', 'Read', 'Read') } catch { } }
+        }
+        New-Item -ItemType File -Path '$(cygpath -w "$WORK")\\held.flag' -Force | Out-Null
+        for (\$i = 0; \$i -lt 6000 -and -not (Test-Path '$(cygpath -w "$WORK")\\done.flag'); \$i++) { Start-Sleep -Milliseconds 10 }
+        Start-Sleep -Milliseconds $hold
+        if (\$f) { \$f.Close() } else { exit 1 }
+      " &
+      holder=$!
+      TMPDIR="$scratch" TMP="$scratch" TEMP="$scratch" "$IYI" test -p 1 held_test.iyi math_test.iyi > held.txt 2>&1
+      held=$?
+      wait "$holder" || { echo "the reader never held the test's program:"; cat held.txt; exit 1; }
+      [ "$held" -eq 0 ] && grep -q '^2 passed, 0 failed' held.txt ||
+        { echo "a program held $hold ms past its exit: exit $held"; cat held.txt; exit 1; }
+      left="$(ls -A "$scratch")"
+      [ "$hold" -eq 5000 ] || [ -z "$left" ] ||
+        { echo "a program held $hold ms past its exit was left behind:"; echo "$left"; exit 1; }
+    done
+    rm -f held_test.iyi held.flag done.flag
+    ;;
+esac
+
 echo "workdir $WORK"
 echo "test verb gate: every step held"
 exit 0
