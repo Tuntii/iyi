@@ -1175,7 +1175,7 @@ Checking it moved two things and left the shape alone.
 | | Crystal 0.1.0 (2014-06-18) | iyi today |
 |---|---|---|
 | Compiler | 24,984 lines, **written in Crystal** | 158,081 lines, Crystal, forked |
-| Library | 8,161 lines (3,551 of it core) | 37,405-line own prelude + 154,202 in std |
+| Library | 8,161 lines (3,551 of it core) | 37,405-line own prelude + 154,395 in std |
 | Specs | 21,146 lines | 18,727 for iyi |
 | Samples | 24 **programs** | 8 **explanations**, a first half hour, and `calc`, a language |
 | History | 3,165 commits over 21 months | 266 |
@@ -3182,12 +3182,12 @@ claim, are kept for such a module too.
 
 **Where the repository stands.** Until 0.22 no `SafeReach` was in
 `src/iyi` or `src/std`, and no `UnsafeReach` either, since the walk left
-them out. Walked now (III.4.5), std carries 58 `@[SafeReach]` claims,
+them out. Walked now (III.4.5), std carries 251 `@[SafeReach]` claims,
 each proven by (c) in every importer, on tables a module builds at its
 initialisation and only reads (compress, hpack, zstd, tls, time,
 system_roots, base64, json, dns, mime, mail, autocert, png, zip, xz,
-netip, number_format, base32, eiy). 45 are `@[UnsafeReach]`. 42 are
-on tables built at the first call that reads them and kept (std/lazy's `Lazy`: built in the shared heap outside any
+netip, number_format, base32, eiy, math). 45 are `@[UnsafeReach]`. 42
+are on tables built at the first call that reads them and kept (std/lazy's `Lazy`: built in the shared heap outside any
 lock, stored by the build that claims the mark and read only after it;
 digest, mlkem, p256, curve25519, ecdsa, password, mime, and unicode's 30
 tables), which as constants were built at their declarations in every

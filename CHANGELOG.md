@@ -2513,6 +2513,14 @@
   with claims, 12 before. `bench/reach_rule.sh` calls each module from a
   unit.
 
+- **`Math.sin` and the rest of std/math can be used in a parallel task.**
+  `g.spawn(unit: :new) { Math.sin(1.0) }` was refused: "reaches
+  `SIN_U1 : Array(UInt64)` (not Share)". Its 193 tables carry the same
+  `@[SafeReach]` claim now, and the build cache keeps the verdicts of 20
+  modules. A program that imports std/math pays for the proof: checking a
+  three-line one took 0.5 s longer the first time and 0.08 s after, beside
+  1.05 s (a GitHub runner, medians of 9).
+
 - **A package whose last path segment has a `-` can have its root module
   imported (#328).** `iyi init github.com/me/iyi-web` writes `iyi_web.iyi`,
   the CHANGELOG has said since 0.15.1 that a consumer's `import` reads that

@@ -481,8 +481,11 @@ std_unit unit_numbers 'std/number_format::{BinaryPrefixFormat}' \
 std_unit unit_base32 'std/base32::{Base32, Base32Hex}' 'Base32.decode("MY======")' 'Base32Hex.decode("CO======")'
 std_unit unit_eiy 'std/eiy::{Eiy}' 'Eiy.process_string("Hi <%= name %>!")'
 std_unit unit_mail 'std/mail::{Mail}' 'Mail::Message.new.header("X-Mailer", "iyi")'
+std_unit unit_math 'std/math::{Math}' \
+  'Math.sin(1.0) + Math.exp(1.0) + Math.log(2.0) + Math.cbrt(2.0) + Math.atan2(1.0, 2.0)' \
+  'Math.erf(0.5) + Math.gamma(2.5) + Math.besselj0(1.0)'
 [ "$std_refused" = 0 ] || exit 1
-echo "  compiles: png, zip, xz, netip, number_format, base32, eiy and mail, each called from a unit"
+echo "  compiles: png, zip, xz, netip, number_format, base32, eiy, mail and math, each called from a unit"
 # unmarked NAME FILE AWK STATE: the prelude with FILE rewritten by AWK, which
 # takes the mark off STATE (`label : type`), refuses runtime_state.iyi,
 # naming STATE on the unit's path.
