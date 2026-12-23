@@ -453,6 +453,36 @@ end
 IYI
 compiles runtime_state
 echo "  compiles: runtime_state.iyi (prints, reads the clock and its input, sets ENV from a unit)"
+# std's own tables: each of these modules reads one it only fills at its
+# initialisation, and each refused every unit that called it, for want of
+# the claim base64, compress and json carry. An app that decodes its PNGs
+# off its window's thread could not.
+# std_unit NAME IMPORT LINE...: LINEs, run in a unit, compile.
+std_unit() {
+  local name="$1" import="$2"
+  shift 2
+  { printf 'module %s\n\nimport %s\n\ngroup do |g|\n  g.spawn(unit: :new) do\n' "$name" "$import"
+    printf '    %s\n' "$@"
+    printf '    nil\n  end\nend\n'; } > "$name.iyi"
+  if ! "$IYI" build --no-codegen -o "$name" "$name.iyi" > "$name-ok.log" 2>&1; then
+    echo "  refused: ${import%%::*} from a unit: $(grep -m1 -o 'reaches `[^`]*`[^:]*' "$name-ok.log" || cat "$name-ok.log")"
+    std_refused=1
+  fi
+}
+std_refused=0
+std_unit unit_png 'std/png::{Png, PngFile, Image, Layout}' \
+  'image = Image.new(2, 1, Layout::RGB, 8, "\xFF\x00\x00\x00\x00\xFF")' \
+  'Png.decode(Png.encode(image, interlace: true)).as(PngFile).image.to_rgba8'
+std_unit unit_zip 'std/zip::{ZipReader}' 'ZipReader.open("junk")'
+std_unit unit_xz 'std/xz::{Xz}' 'Xz.decompress("not xz")'
+std_unit unit_netip 'std/netip::{IP}' 'ip = IP.v4(10, 0, 0, 1)' 'ip.private?' 'ip.global?' 'ip.reserved?'
+std_unit unit_numbers 'std/number_format::{BinaryPrefixFormat}' \
+  '1234.humanize' '1536.humanize_bytes' '1536.humanize_bytes(format: BinaryPrefixFormat::JEDEC)'
+std_unit unit_base32 'std/base32::{Base32, Base32Hex}' 'Base32.decode("MY======")' 'Base32Hex.decode("CO======")'
+std_unit unit_eiy 'std/eiy::{Eiy}' 'Eiy.process_string("Hi <%= name %>!")'
+std_unit unit_mail 'std/mail::{Mail}' 'Mail::Message.new.header("X-Mailer", "iyi")'
+[ "$std_refused" = 0 ] || exit 1
+echo "  compiles: png, zip, xz, netip, number_format, base32, eiy and mail, each called from a unit"
 # unmarked NAME FILE AWK STATE: the prelude with FILE rewritten by AWK, which
 # takes the mark off STATE (`label : type`), refuses runtime_state.iyi,
 # naming STATE on the unit's path.
