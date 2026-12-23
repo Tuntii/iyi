@@ -2530,6 +2530,26 @@
   16 KB pages have the same arithmetic in 28,672, 40,960 and 57,344
   bytes; the program asks for those classes there and was not run there.
 
+- **Windows: memory the collector hands back is no longer charged (#390).**
+  Windows charges a page for being committed, and the sweep and the idle
+  trim decommitted a run of dead pages and committed it again in one call:
+  the memory went back and the charge stayed, so a program's private bytes
+  stood at the most it had ever held while each arena kept one object
+  alive. A run is left decommitted now (`IyiHeap.release_cold`) and
+  committed when the carve takes it up (`IyiHeap.take_run`); only the pages
+  the chunk below it reaches into are committed again at once, its owner
+  being free to write them. Measured on a Windows Server 2025 runner, 4
+  cores, release, three runs, after two collections and three seconds idle:
+  eight tasks that each built 60,000 strings and kept one in 2,000, private
+  bytes 222 MB to 42; #390's own program, which keeps one string in 64 on
+  some 21,000 pages, 180-211 MB to 155-165. `bench/release_pages.iyi`
+  serves the same requests a second before and after (930 and 924 thousand,
+  medians of five). `bench/windows_exercise.sh` counts the charge on cold
+  pages by `VirtualQuery`, 2% of them where it was all, and four copies of
+  the prelude fail it: the run committed again whole, the reached pages
+  left out, a run taken up without a commit, and one committed short of its
+  last chunk's tail. Linux and macOS compile the code they did.
+
 - **Windows: an arena's tables are committed with its slabs, not whole
   (#390).** An arena committed four bytes for every chunk its 16 MiB could
   hold when it was mapped - 4 MiB for the 16-byte class - because the mark
@@ -32643,7 +32663,7 @@ the same flags.
 
 - **`samples/iyi/calc`: a language, in the language.** Three modules — a
   scanner, a parser and an evaluator — reading a program from standard input,
-  written against iyi's own 37,437-line library and nothing else. Every other
+  written against iyi's own 37,554-line library and nothing else. Every other
   sample is a page long, and a language that has only been used for pages has
   not been used.
 
