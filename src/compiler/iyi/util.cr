@@ -402,7 +402,8 @@ module Iyi
   # seconds: one second failed once on a CI runner against a gate's 300 ms
   # hold (CI job 130589942769), the cause not recorded, and two leave room.
   # A file still held then is left for `sweep_run_leftovers`, whose next run
-  # past the hour takes it. Elsewhere a refusal is not the platform's habit,
+  # past the hour takes it; `iyi test`'s are in the temporary directory, which
+  # no sweep reads, and stay. Elsewhere a refusal is not the platform's habit,
   # and raises.
   def self.delete_run_output(path : String) : Nil
     {% if flag?(:win32) %}

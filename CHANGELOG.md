@@ -2503,6 +2503,18 @@
 
 ### Fixed
 
+- **`iyi test` on Windows on arm64 no longer ends without a verdict.** Each
+  test's program is deleted after it has run, and Windows refuses that
+  while it still holds the program. The refusal ended the whole run:
+  `Error: ...\iyi-test-....exe: Access is denied.`, exit 1, no test
+  reported, the ones that had passed included. On GitHub's arm64 Windows 11
+  9 of 10 programs were refused for some 40 ms after their exit, one for
+  0.9 s, and `iyi test` over eight passing tests failed 5 times of 5; on
+  x86-64 a virus scanner can hold a program the same way. The delete is now
+  asked again for two seconds, as `iyi run`'s is, and a file held longer
+  stays in the temporary directory. `bench/test_verb.sh` holds a test's
+  program open past its exit and asks for every verdict.
+
 - **A package whose last path segment has a `-` can have its root module
   imported (#328).** `iyi init github.com/me/iyi-web` writes `iyi_web.iyi`,
   the CHANGELOG has said since 0.15.1 that a consumer's `import` reads that

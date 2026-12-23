@@ -735,14 +735,17 @@ class Iyi::Command
       end
       {file: file, status: "pass", seconds: elapsed(started), output: last, seed: nil, run: runs, cases: cases}
     ensure
-      File.delete?(binary)
-      File.delete?(report)
+      # As `iyi run` deletes its own: Windows on arm64 refused the delete of
+      # nearly every program for some 40 ms after its exit, up to 0.9 s, and
+      # the refusal raised here ended the whole run with no test's verdict.
+      Iyi.delete_run_output(binary)
+      Iyi.delete_run_output(report)
       # And what the link wrote beside it: MSVC's `.pdb`, and on darwin the
       # `.dwarf` dsymutil makes, which the new check found there too.
       {% if flag?(:win32) %}
-        File.delete?(binary.rchop(".exe") + ".pdb")
+        Iyi.delete_run_output(binary.rchop(".exe") + ".pdb")
       {% elsif flag?(:darwin) %}
-        File.delete?("#{binary}.dwarf")
+        Iyi.delete_run_output("#{binary}.dwarf")
       {% end %}
     end
   end
