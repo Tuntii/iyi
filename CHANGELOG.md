@@ -2503,6 +2503,16 @@
 
 ### Fixed
 
+- **An iyi file named with a trailing space or dot is read as iyi on
+  Windows.** Win32 drops them, so `iyi run "main.iyi "` opened `main.iyi`,
+  but its extension was compared as typed: the file was built as the other
+  language's, and answered `unexpected token: "!"` about valid iyi, or ran
+  on Crystal's library where the two languages agree. `Lexer.stored_name`
+  now finds the stored name the way it finds one typed in another case.
+  `bench/verbs_exercise.sh` had run such a name since the cache directory
+  was fixed for it, with a program that is valid in both languages; it now
+  runs a module only iyi reads.
+
 - **A package whose last path segment has a `-` can have its root module
   imported (#328).** `iyi init github.com/me/iyi-web` writes `iyi_web.iyi`,
   the CHANGELOG has said since 0.15.1 that a consumer's `import` reads that

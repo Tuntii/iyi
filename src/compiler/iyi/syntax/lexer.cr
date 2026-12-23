@@ -216,6 +216,10 @@ module Iyi
     # system is assumed to fold: a sibling is the stored name only if the
     # file system opens the same file under both, asked per path. Linux
     # volumes are left to the string they were typed as.
+    #
+    # Win32 also drops the spaces and dots a name ends in, so `main.iyi `
+    # opens `main.iyi`; compared as typed it was found nowhere, and the
+    # file was built as the other language's.
     def self.stored_name(path : String) : String
       {% if flag?(:win32) || flag?(:darwin) %}
         base = File.basename(path)
@@ -227,8 +231,9 @@ module Iyi
             return path
           end
         return path if children.includes?(base)
+        typed = {{ flag?(:win32) }} ? base.rstrip(". ") : base
         stored = children.find do |child|
-          child.compare(base, case_insensitive: true) == 0 &&
+          child.compare(typed, case_insensitive: true) == 0 &&
             (File.same?(path, File.join(directory, child), follow_symlinks: true) rescue false)
         end
         return path.rchop(base) + stored if stored
