@@ -887,6 +887,14 @@ case "$(uname -s)" in
     else
       echo "  a program run by its name with a trailing space did not run:"; sed -n '1,3p' space_run.out; status=1
     fi
+    # And as iyi: the name was looked for in its directory with the space,
+    # found nowhere, and kept, so its extension was `.iyi ` and the file the
+    # other language's. `good.iyi` above is a program in both and hid it.
+    if "$IYI" run "hdr/app/bang.iyi " > space_bang.out 2>&1 && grep -qx 2 space_bang.out; then
+      echo "  a module with \`!\` run by its name with a trailing space: lexed as iyi"
+    else
+      echo "  a module with \`!\` run by its name with a trailing space did not run:"; sed -n '1,6p' space_bang.out; status=1
+    fi
     ;;
 esac
 # A CRLF file keeps its CRLF through `fmt`, and a literal keeps the line
