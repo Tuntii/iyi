@@ -3214,7 +3214,7 @@ printf '  exits 1 at "%s"\n' "FAIL: thread roots: the explicit collection swept 
 step "failure proof: a finished thread's main fiber left registered is named"
 mkdir -p stale/iyi
 cp "$REPO"/src/iyi/*.iyi stale/iyi/
-awk '/^      IyiScheduler.retire_thread$/ { found++; next } { print } END { if (found != 1) exit 3 }' \
+awk '/def self\.run\(line : UInt64\) : Nil$/ { inside = 1 } inside && /^      IyiScheduler.retire_thread$/ { found++; inside = 0; next } { print } END { if (found != 1) exit 3 }' \
   "$REPO/src/iyi/thread.iyi" > stale/iyi/thread.iyi || { echo "SETUP: ${current_step:-registry}: the retirement anchor changed"; exit 76; }
 if ! IYI_PATH="$WORK/stale${PSEP}$REPO/src" "$IYI" build "$REPO/bench/thread_exercise.iyi" -o stale-threads > build-stale.log 2>&1; then
   echo "SETUP: ${current_step:-build}: stale did not build"; cat build-stale.log; exit 76

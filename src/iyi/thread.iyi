@@ -130,6 +130,7 @@
       IYI_SYS_GETTID       = 186_i64
       IYI_SYS_TGKILL       = 234_i64
       IYI_SYS_RT_SIGACTION =  13_i64
+      IYI_SYS_RT_SIGPROCMASK = 14_i64
       IYI_SYS_SCHED_YIELD  =  24_i64
       IYI_SYS_GETAFFINITY  = 204_i64
       # SA_SIGINFO | SA_RESTORER | SA_RESTART: x86_64 has no vdso
@@ -152,6 +153,7 @@
       IYI_SYS_GETTID       = 178_i64
       IYI_SYS_TGKILL       = 131_i64
       IYI_SYS_RT_SIGACTION = 134_i64
+      IYI_SYS_RT_SIGPROCMASK = 135_i64
       IYI_SYS_SCHED_YIELD  = 124_i64
       IYI_SYS_GETAFFINITY  = 123_i64
       # SA_SIGINFO | SA_RESTART; the vdso supplies the return.
@@ -383,6 +385,32 @@
     end
   {% end %}
 
+  # What a thread iyi did not start is registered and let go with
+  # (`IyiThread.adopt`), named only by a program that calls C. A program
+  # may declare a C function again only with the signature it has here, so
+  # Linux is asked by C11's names (glibc 2.28, musl): programs do declare
+  # `pthread_self`, and with a handle of their own type.
+  {% if flag?(:win32) %}
+    lib LibIyiForeign
+      fun FlsAlloc(callback : Void*) : Int32
+      fun FlsSetValue(index : Int32, value : Void*) : Int32
+    end
+  {% elsif flag?(:linux) %}
+    lib LibIyiForeign
+      fun tss_create(key : Int32*, destructor : Void*) : Int32
+      fun tss_set(key : Int32, value : Void*) : Int32
+      fun thrd_current : Void*
+      fun pthread_getattr_np(thread : Void*, attributes : Void*) : Int32
+      fun pthread_attr_getstack(attributes : Void*, stack : UInt64*, size : UInt64*) : Int32
+    end
+  {% else %}
+    lib LibIyiForeign
+      fun pthread_key_create(key : UInt64*, destructor : Void*) : Int32
+      fun pthread_setspecific(key : UInt64, value : Void*) : Int32
+      fun pthread_sigmask(how : Int32, set : UInt32*, previous : UInt32*) : Int32
+    end
+  {% end %}
+
   class IyiThread
     # This thread's line; 0 on a thread nobody registered, which is the
     # main thread before the first `start`, and on Linux a child in the
@@ -397,6 +425,15 @@
     @@control : UInt64 = 0_u64
     @@count : Int64 = 0_i64
     @@installed : Bool = false
+    # Whether a thread with no line is one iyi did not start, true once
+    # `expect_foreign` has registered the main thread; and the key whose
+    # callback the system makes as such a thread ends.
+    @@adopts : Bool = false
+    @@exit_key : UInt64 = 0_u64
+    {% if flag?(:win32) %}
+      # The main thread's handle, for `leave`.
+      @@main_handle : UInt64 = 0_u64
+    {% end %}
     {% if flag?(:win32) %}
       # How many threads the last stop left running with a request to
       # park, which is how many it waits for and how many count
@@ -628,6 +665,16 @@
     # (`run`): before `link` names the line, so no stop's handler does.
     @[Effect(:threads)]; def self.register_current : Nil
       return if @@line != 0
+      if program_calls_c?
+        if @@adopts
+          # A thread iyi did not start: its first touch of the heap comes
+          # back here (`adopt`).
+          if !IyiHeap.touched?
+            IyiHeap.cache_page
+            return
+          end
+        end
+      end
       line = new_line
       {% if flag?(:linux) %}
         IyiHeap.write64(line + IYI_TL_HANDLE, __iyi_conc_syscall3(IYI_SYS_GETTID, 0_i64, 0_i64, 0_i64).to_u64)
@@ -646,10 +693,137 @@
       {% if flag?(:win32) %}
         IyiHeap.write64(line + IYI_TL_CACHE, IyiHeap.cache_page)
       {% end %}
-      IyiHeap.write64(line + IYI_TL_TOP, IyiRoots.stack_base)
+      if program_calls_c?
+        IyiHeap.write64(line + IYI_TL_TOP, foreign_or_main_top)
+      else
+        IyiHeap.write64(line + IYI_TL_TOP, IyiRoots.stack_base)
+      end
       @@line = line
       link(line)
     end
+
+    # ── Threads iyi did not start ───────────────────────────────────────
+    #
+    # A thread C made, a library's own or one the program asked for through
+    # a `lib`, that calls back into iyi. No stop knew of it: it ran on
+    # through the mark and its stack was no root, so what only it held was
+    # swept while it used it, and a collection it ran itself did the same
+    # to the main thread, which nobody had registered either. So the main
+    # thread registers before the program's first line (`expect_foreign`),
+    # and any other thread with no line at its first touch of the heap
+    # (`adopt`), and leaves as the system ends it (`leave`).
+    #
+    # Only in a program that calls C, the one kind that can have such a
+    # thread. And only for the collector: the scheduler's lock is off until
+    # `start` turns it on, so a channel or a task shared with such a thread
+    # is as unguarded as it was. What the thread was handed through C and
+    # holds before it first allocates is still the hander's to keep alive.
+
+    # The main thread's, once, while it is the only one. The handler goes
+    # in here because the first foreign thread to link itself may be
+    # signalled in the next instant.
+    @[Effect(:threads)]; def self.expect_foreign : Nil
+      register_current
+      install_handler
+      entry = Pointer(Void).new(address_of(->(line : UInt64) { IyiThread.leave(line) }))
+      {% if flag?(:win32) %}
+        key = LibIyiForeign.FlsAlloc(entry)
+        raise "FlsAlloc failed" if key < 0
+        @@exit_key = key.to_u64
+        @@main_handle = IyiHeap.read64(@@line + IYI_TL_HANDLE)
+      {% elsif flag?(:linux) %}
+        key = 0
+        result = LibIyiForeign.tss_create(pointerof(key), entry)
+        raise "tss_create failed: #{result}" if result != 0
+        @@exit_key = key.to_u64
+      {% else %}
+        key = 0_u64
+        result = LibIyiForeign.pthread_key_create(pointerof(key), entry)
+        raise "pthread_key_create failed: #{result}" if result != 0
+        @@exit_key = key
+      {% end %}
+      @@adopts = true
+    end
+
+    # `IyiHeap.first_touch`'s, before the thread's first object exists.
+    @[Effect(:threads)]; def self.adopt : Nil
+      return if !@@adopts || @@line != 0
+      # A library that keeps signals off its threads blocks the stop's
+      # among them, and the stop would wait for this one for good.
+      {% unless flag?(:win32) %}
+        signals = 1_u64.unsafe_shl(IYI_SIGSTOP_THE_WORLD.to_i64 - 1_i64)
+      {% end %}
+      {% if flag?(:linux) %}
+        __iyi_conc_syscall6(IYI_SYS_RT_SIGPROCMASK, 1_i64, pointerof(signals).address.to_i64, 0_i64, 8_i64, 0_i64, 0_i64)
+      {% elsif flag?(:darwin) %}
+        # SIG_UNBLOCK, and a set of 32 bits: the low half.
+        LibIyiForeign.pthread_sigmask(2_i32, pointerof(signals).as(Pointer(UInt32)), Pointer(UInt32).new(0_u64))
+      {% end %}
+      register_current
+      line = Pointer(Void).new(@@line)
+      {% if flag?(:win32) %}
+        kept = LibIyiForeign.FlsSetValue(@@exit_key.to_i32, line) != 0
+      {% elsif flag?(:linux) %}
+        kept = LibIyiForeign.tss_set(@@exit_key.to_i32, line) == 0
+      {% else %}
+        kept = LibIyiForeign.pthread_setspecific(@@exit_key, line) == 0
+      {% end %}
+      raise "a thread iyi did not start could not be registered" unless kept
+    end
+
+    # The end of such a thread, called by the system on the thread itself:
+    # what `run` does after a body. One that touches the heap again, from
+    # another library's callback after this one, registers again and is
+    # called for again.
+    @[Effect(:threads)]; def self.leave(line : UInt64) : Nil
+      # Another thread's line when a Win32 fiber it was made on is deleted
+      # here: the thread itself may still run, so its line stays.
+      return if line != @@line
+      {% if flag?(:win32) %}
+        # `ExitProcess` calls this as well, with every other thread ended
+        # where it stood, one that held the runtime lock perhaps. Then the
+        # main thread has ended too, and there is nobody to leave for.
+        return if LibC.WaitForSingleObject(Pointer(Void).new(@@main_handle), 0_i32) == 0
+      {% end %}
+      IyiScheduler.retire_thread
+      {% if flag?(:win32) %}
+        IyiHeap.write64(line + IYI_TL_CACHE, 0_u64)
+      {% end %}
+      IyiHeap.retire_cache
+      unlink(line)
+      @@line = 0_u64
+      {% if flag?(:win32) %}
+        LibC.CloseHandle(Pointer(Void).new(IyiHeap.read64(line + IYI_TL_HANDLE)))
+      {% end %}
+      __iyi_munmap(line, IYI_THREAD_LINE)
+    end
+
+    # The top of the calling thread's stack. The main thread's on Linux is
+    # 0, `IyiRoots`' own, found at the first stop that asks: found here,
+    # every program that calls C would read `/proc/self/maps` as it starts.
+    def self.foreign_or_main_top : UInt64
+      {% if flag?(:linux) %}
+        @@adopts ? libc_stack_top : 0_u64
+      {% else %}
+        @@adopts ? IyiRoots.discover_stack_base : IyiRoots.stack_base
+      {% end %}
+    end
+
+    {% if flag?(:linux) %}
+      # As libc keeps it. The mapping the stack is in may end higher: the
+      # kernel joins neighbours.
+      def self.libc_stack_top : UInt64
+        storage = uninitialized UInt64[8]
+        attributes = pointerof(storage).as(Void*)
+        result = LibIyiForeign.pthread_getattr_np(LibIyiForeign.thrd_current, attributes)
+        raise "pthread_getattr_np failed: #{result}" if result != 0
+        low = 0_u64
+        size = 0_u64
+        LibIyiForeign.pthread_attr_getstack(attributes, pointerof(low), pointerof(size))
+        LibC.pthread_attr_destroy(attributes)
+        low + size
+      end
+    {% end %}
 
     # ── Start, run, join ────────────────────────────────────────────────
 
@@ -1720,6 +1894,13 @@
           sp = IyiHeap.read64(cursor + IYI_TL_SP)
           top = IyiScheduler.fiber_top_holding(sp)
           top = IyiHeap.read64(cursor + IYI_TL_TOP) if top == 0
+          {% if flag?(:linux) %}
+            # The main thread's, registered before anything asked for it. On
+            # Windows a line with no top is a thread that has not run yet.
+            if program_calls_c?
+              top = IyiRoots.stack_base if top == 0
+            end
+          {% end %}
           {% if flag?(:win32) %}
             sp = first_written(sp, top)
           {% end %}

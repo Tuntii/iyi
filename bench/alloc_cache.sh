@@ -181,7 +181,7 @@ prove_fails "two workers on one slice" shared "intact|distinct" prelude.iyi \
 
 # A thread that ends with its cache still on the list.
 prove_fails "an ended thread's cache kept" unretired "retired" thread.iyi \
-  '{ if ($0 ~ /^      IyiHeap\.retire_cache$/) { print "      # removed"; found = 1; next } print } END { if (!found) exit 3 }'
+  '/def self\.run\(line : UInt64\) : Nil$/ { inside = 1 } { if (inside && $0 ~ /^      IyiHeap\.retire_cache$/) { print "      # removed"; found = 1; inside = 0; next } print } END { if (!found) exit 3 }'
 
 echo
 if [ "$status" -eq 0 ]; then

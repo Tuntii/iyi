@@ -9177,6 +9177,12 @@ end
   IyiStackGuard.install
 {% end %}
 
+{% if !flag?(:gc_none) && !flag?(:gc_boehm) && ((flag?(:linux) && (flag?(:x86_64) || flag?(:aarch64))) || (flag?(:darwin) && flag?(:aarch64)) || (flag?(:win32) && flag?(:x86_64))) %}
+  if IyiThread.program_calls_c?
+    IyiThread.expect_foreign
+  end
+{% end %}
+
 # The two raises codegen calls by name rather than inlining (`__iyi_raise_cast_failed`,
 # `__iyi_raise_closure_to_c`): a call is one element of a build's call path where
 # the inlined raise carried the source location of the cast or the closure.

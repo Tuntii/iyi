@@ -2690,6 +2690,12 @@ require "./file"
         unlock
         @@home = page
         @@cache = page
+        {% if (flag?(:linux) && (flag?(:x86_64) || flag?(:aarch64))) || (flag?(:darwin) && flag?(:aarch64)) || (flag?(:win32) && flag?(:x86_64)) %}
+          # A thread C made is told to the stops before it holds an object.
+          if IyiThread.program_calls_c?
+            IyiThread.adopt
+          end
+        {% end %}
         page
       end
 
@@ -2988,6 +2994,11 @@ require "./file"
 
       def self.request_stop_at(page : UInt64) : Nil
         write64(page + CACHE_REQUEST, 1_u64)
+      end
+
+      # Whether this thread has a cache, asked without making one.
+      def self.touched? : Bool
+        @@cache != 0
       end
 
       # This thread's cache page, for a thread that wants to publish it
@@ -9206,6 +9217,9 @@ require "./file"
       @[Effect(:collector)]
       def self.collect_cleared : Nil
         {% if (flag?(:linux) && (flag?(:x86_64) || flag?(:aarch64))) || (flag?(:darwin) && flag?(:aarch64)) || (flag?(:win32) && flag?(:x86_64)) %}
+          if IyiThread.program_calls_c?
+            IyiThread.register_current
+          end
           IyiThread.await_turns
         {% end %}
         # On Windows the thread is raised before it takes the lock and

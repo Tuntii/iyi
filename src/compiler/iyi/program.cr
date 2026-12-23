@@ -696,7 +696,8 @@ module Iyi
     # `lib` fun that is neither an LLVM intrinsic nor a variable. Set where
     # such a call is typed (`Call#recalculate_lib_call`).
     #
-    # It decides how a Linux thread is made (`IyiThread.program_calls_c?`).
+    # It decides how a Linux thread is made, and on every system whether one
+    # iyi did not start can exist (`IyiThread.program_calls_c?`).
     # The main thread is libc's, started by `__libc_start_main`; a raw
     # `clone` gets a TLS block made from the executable's PT_TLS and no
     # thread control block, so C that reaches its own thread state there —

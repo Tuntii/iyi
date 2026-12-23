@@ -227,7 +227,7 @@ src/compiler/semantic/lib_call.iyi 40
 src/compiler/semantic/literal_expander.iyi 68
 # file shrank: the file holds 10 declarations and every one agrees; this row was 11 while the file held more
 src/compiler/semantic/macro_bindings.iyi 22
-src/compiler/semantic/main_visitor.iyi 1020
+src/compiler/semantic/main_visitor.iyi 1021
 # file shrank: the file holds 69 declarations and every one agrees; this row was 72 while the file held more
 src/compiler/semantic/match.iyi 92
 # file shrank: the file holds 63 declarations and every one agrees; this row was 66 while the file held more
@@ -314,17 +314,17 @@ src/iyi/io.iyi@windows 49
 src/iyi/macros.iyi 1
 src/iyi/number.iyi 50
 src/iyi/object.iyi 26
-src/iyi/prelude.iyi 757
+src/iyi/prelude.iyi 758
 src/iyi/prelude.iyi@darwin 770
-src/iyi/prelude.iyi@windows 862
+src/iyi/prelude.iyi@windows 863
 src/iyi/primitives.iyi 575
 src/iyi/range.iyi 16
 src/iyi/set.iyi 13
 src/iyi/string.iyi 76
 src/iyi/testing.iyi 18
 src/iyi/thread.iyi 93
-src/iyi/thread.iyi@linux 111
-src/iyi/thread.iyi@windows 88
+src/iyi/thread.iyi@linux 123
+src/iyi/thread.iyi@windows 95
 src/std/acme.iyi 146
 src/std/aead.iyi 104
 src/std/annotations.iyi 7

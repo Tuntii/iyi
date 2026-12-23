@@ -55,6 +55,11 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 ;   address. pthread_join waits on the tid word until the kernel clears it at the thread's end, and stores null
 ;   through a non-null value pointer (the runtime's start routines return nothing). A thread's C is this subset,
 ;   which keeps no per-thread state, so no other thread state is made.
+; - tss_create, tss_set, thrd_current, pthread_getattr_np, pthread_attr_getstack: what the runtime
+;   registers a thread it did not start with (thread.iyi `IyiThread.adopt`). This executable has no such thread:
+;   nothing here makes one but pthread_create, for the runtime, and a program whose own code calls a pthread_
+;   function links libc. So the key is made, as the main thread asks before the program's first line, and the rest
+;   fail, thrd_current with null, and are never called.
 
 @iyi_libc_lock = internal global i32 0, align 4
 @iyi_libc_cur = internal global i64 0, align 8
@@ -504,6 +509,33 @@ fail:
   ret i32 %err32
 inval:
   ret i32 22
+}
+
+; A thread the runtime did not start cannot be here (the header): the key exists and holds nothing.
+define i32 @tss_create(ptr %key, ptr %destructor) {
+entry:
+  store i32 0, ptr %key, align 4
+  ret i32 0
+}
+
+define i32 @tss_set(i32 %key, ptr %value) {
+entry:
+  ret i32 38
+}
+
+define ptr @thrd_current() {
+entry:
+  ret ptr null
+}
+
+define i32 @pthread_getattr_np(ptr %thread, ptr %attr) {
+entry:
+  ret i32 38
+}
+
+define i32 @pthread_attr_getstack(ptr %attr, ptr %stack, ptr %size) {
+entry:
+  ret i32 38
 }
 
 ; Waits on the tid word the kernel clears and wakes at the thread's end (CLONE_CHILD_CLEARTID). A futex wait that

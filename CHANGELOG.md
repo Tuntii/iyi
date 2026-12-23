@@ -2503,6 +2503,17 @@
 
 ### Fixed
 
+- **A thread C made may use iyi's heap.** A library that calls back into
+  iyi on a thread of its own, or a program that declares `CreateThread` or
+  `pthread_create`, ran on through a collection with its stack unread, and
+  what only it held was freed while it used it: the program died of a memory
+  fault, or read another object's bytes and went on. A collection such a
+  thread ran itself did the same to the main thread. In a program that calls
+  C the main thread is now registered with the collector at the start, and
+  any other thread at its first allocation, until it ends (SPEC III.4.11). A
+  program that calls no C is unchanged. Channels and tasks shared with such
+  a thread are not guarded. `bench/foreign_thread_exercise.sh` covers it.
+
 - **A package whose last path segment has a `-` can have its root module
   imported (#328).** `iyi init github.com/me/iyi-web` writes `iyi_web.iyi`,
   the CHANGELOG has said since 0.15.1 that a consumer's `import` reads that
@@ -32592,7 +32603,7 @@ the same flags.
 
 - **`samples/iyi/calc`: a language, in the language.** Three modules — a
   scanner, a parser and an evaluator — reading a program from standard input,
-  written against iyi's own 37,405-line library and nothing else. Every other
+  written against iyi's own 37,606-line library and nothing else. Every other
   sample is a page long, and a language that has only been used for pages has
   not been used.
 

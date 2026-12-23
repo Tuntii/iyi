@@ -63,8 +63,8 @@ own reference accepts.
 | warm full build, `hello` / 6,900-line pair | 0.07 s / 0.24 s, against `go build`'s 0.08 s / 0.09 s |
 | front end, `hello.iyi` | **0.036 s** against the 0.050 s target: MET |
 | starting the compiler and doing nothing | 0.018 s of that |
-| iyi's own prelude | 37,405 lines, of which 4,829 are the library held to the 4,829 ceiling (7,738 with every platform's floor, which the ceiling stopped counting after Windows); the rest is the collector, the scheduler and the float printer, which 0.1.0's prelude got from libgc, pthreads and libc |
-| hosted compiler | 158,081 lines of Crystal |
+| iyi's own prelude | 37,606 lines, of which 4,829 are the library held to the 4,829 ceiling (7,738 with every platform's floor, which the ceiling stopped counting after Windows); the rest is the collector, the scheduler and the float printer, which 0.1.0's prelude got from libgc, pthreads and libc |
+| hosted compiler | 158,082 lines of Crystal |
 | artifact format | `.iyimod` v66, checksum per section |
 | samples | 28 programs, of which 12 rebuild from artifacts with their modules' source deleted |
 | what runs in CI | iyi's specs, Crystal's 13,798 compiler examples, the standard library's, the CLI's, the samples, nine targets on which Crystal's library is type-checked, eight whose own-prelude emitted objects are audited for undefined symbols, the tarball |
@@ -88,7 +88,7 @@ shape.
 > is a library and the rules are the language, so a program can keep one and
 > change the other: `--crystal` builds against Crystal's standard library, and
 > there `require` reaches the ecosystem while every rule stays where it was.
-> "No standard library worth the name" is still true of iyi's own 37,405 lines
+> "No standard library worth the name" is still true of iyi's own 37,606 lines
 > and no longer true of what a program can have. Part V item 12a is the
 > measurement, nine shards wide.
 
@@ -270,7 +270,7 @@ of binary. It is not made the default on that trade, and the middle needs the
 initialisers to run *later* rather than not at all, which is the `dlsym` table
 above, and a larger piece of work than the number it wins.
 
-**3. A deliberately tiny prelude, written in iyi. Done: 37,405 lines,
+**3. A deliberately tiny prelude, written in iyi. Done: 37,606 lines,
 primitives included, of which the library is 4,829.** Not a standard library:
 integers, booleans, a string, one sequence, one dictionary, one range, `puts`,
 and an `enum`'s surface — the member's name, an order, the members, and the
@@ -1174,8 +1174,8 @@ Checking it moved two things and left the shape alone.
 
 | | Crystal 0.1.0 (2014-06-18) | iyi today |
 |---|---|---|
-| Compiler | 24,984 lines, **written in Crystal** | 158,081 lines, Crystal, forked |
-| Library | 8,161 lines (3,551 of it core) | 37,405-line own prelude + 154,182 in std |
+| Compiler | 24,984 lines, **written in Crystal** | 158,082 lines, Crystal, forked |
+| Library | 8,161 lines (3,551 of it core) | 37,606-line own prelude + 154,182 in std |
 | Specs | 21,146 lines | 18,727 for iyi |
 | Samples | 24 **programs** | 8 **explanations**, a first half hour, and `calc`, a language |
 | History | 3,165 commits over 21 months | 266 |
@@ -3965,6 +3965,26 @@ same mapping, guard page and size, and `join` is `pthread_join`; false,
 they are the clone, and the program names nothing more than before. A
 program that already names libc pays up to five names more for its
 threads to be libc's; one that names none keeps the floor.
+
+**A thread iyi did not start is registered at its first allocation.** C
+can call back into iyi on a thread of its own: a library's worker, a
+timer, an audio device, or a `pthread_create` or `CreateThread` the
+program declares. No stop named such a thread, so it ran on through the
+mark with its stack unread, and what only it held was swept while it used
+it: the program died of a memory fault, or read another object's bytes
+and said nothing. So a program that calls C (`program_calls_c?`, on every
+system) registers its main thread before its first line, and any other
+thread with no line registers when it first touches the heap, before it
+holds an object. The system's own callback at a thread's end takes the
+line back: a thread-specific key's destructor, `FlsAlloc`'s on Windows. A
+program that calls no C cannot have such a thread and compiles none of
+this; one that does names `FlsAlloc` and `FlsSetValue` more on Windows,
+and elsewhere libc's functions for the key and, on Linux, for the bounds
+of the thread's stack. `bench/foreign_thread_exercise.sh`
+holds it, with a proof for each part. What it does not do: the
+scheduler is not told, so a channel or a task shared with such a thread
+is as unguarded as it was; and an object C hands the thread is the
+hander's to keep alive until the thread first allocates.
 
 **It is not a task, and saying so is the design.** No group owns it and
 nothing cancels it. A value handed from one thread to another is a data
@@ -10194,7 +10214,7 @@ it in pieces, allocating nothing.
 point; four of them (box, deque, static_array, weak_ref) are marked by
 hand outright, since only a program that instantiates their generic
 bodies types them and `iyi fix src/std` cannot see them. bench has
-103 marked programs of 245, and none of `samples/iyi`'s 28 programs
+104 marked programs of 246, and none of `samples/iyi`'s 28 programs
 needs one. The specs' snippets whose stand-in for the prelude or std (a
 `@[Primitive]`, a `lib`, a `Pointer` field, a `@[Share]` type,
 `uninitialized` storage) sits in the compiled module are marked as the
@@ -10222,7 +10242,7 @@ module of its own, the way Rust crates isolate theirs. Counted at
 2f070a01e by reading the sources, blocks (`unsafe { }`) would have
 wrapped 2,338 runs of lines in src/std, 900 in src/iyi and 607 in bench,
 and a mark per declaration 1,535, 469 and 258 defs, against 86, 15 and
-103 module marks.
+104 module marks.
 
 ---
 
@@ -14549,7 +14569,7 @@ Named honestly, so nobody mistakes this draft for complete.
     shards exist and none of them is written to iyi's rules, so "run them
     directly" is not a compatibility problem, it is the four rules: `require`
     against R-1, inference against R-2, monkey patching against R-3, and
-    Crystal's 8,161-line standard library against iyi's own 37,405-line prelude.
+    Crystal's 8,161-line standard library against iyi's own 37,606-line prelude.
 
     What is measurable is narrower and better than that framing suggests, and
     it was measured on **Kemal 1.12.0**, which compiles under this compiler

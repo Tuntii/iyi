@@ -683,15 +683,16 @@ pub def link_native_program(mod : Module, runtime : Module, identifier : String,
   link_native_objects(mod, objects.as(Array(ObjectFile)), identifier, libraries_of(mod, libraries), [] of String, ir_thread_call(mod))
 end
 
-# The first `pthread_` function a function of `mod` calls, other than the runtime's own thread start and join
-# (IyiThread.start_by_libc, IyiThread#join), whose calls the C subset's thread functions serve; nil when there is none.
+# The first `pthread_` function a function of `mod` calls, other than the runtime's own (IyiThread's: a
+# thread's start and join, and the registration of a thread it did not start), whose calls the C subset's thread
+# functions serve; nil when there is none.
 # IR given to the tool carries no typing, so this reads the calls the program makes, where a source build reads
 # SemanticProgram#iyi_libc_thread_call.
 pub def ir_thread_call(mod : Module) : String?
   found : String? = nil
   mod.functions.each do |fn|
     next if fn.declaration? || !found.nil?
-    next if fn.name.starts_with?("*IyiThread::start_by_libc<") || fn.name.starts_with?("*IyiThread#join") # ir-runtime-thread-callers
+    next if fn.name.starts_with?("*IyiThread::") || fn.name.starts_with?("*IyiThread#") # ir-runtime-thread-callers
     fn.blocks.each do |block|
       block.insts.each do |inst|
         next unless found.nil? && (inst.op == Op::Call || inst.op == Op::Invoke) && !inst.args.empty?

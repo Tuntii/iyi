@@ -441,7 +441,7 @@ its comparison against glibc in 7e.
 **The libc link (Go's model), decided by the owner on 2026-12-08.** A
 program that leaves a C name outside the subset undefined, whose used libs
 name a library beyond libc's own (`c`, `m`, `pthread`, `dl`) or other ldflags,
-or whose own code calls a `pthread_` function, is linked with glibc instead,
+or whose own code calls a `pthread_`, `tss_` or `thrd_` function, is linked with glibc instead,
 as Go links a program that uses cgo and as the hosted compiler links every
 Linux program: the program's and the runtime's objects are written as ELF
 relocatable objects and the host's C compiler driver (`$CC` or `cc`) links
@@ -457,7 +457,11 @@ functions (`pthread_attr_init`, `pthread_attr_setstack`,
 runtime's libc branch calls (`IyiThread.start_by_libc`, `join`): a raw clone
 on the runtime's stack with the TLS block carved from its top, as the start
 code lays out the main thread's. A program's own call of one of them is
-glibc's.
+glibc's. The five more that register a thread the runtime did not start
+(`tss_create`, `tss_set`, `thrd_current`, `pthread_getattr_np`,
+`pthread_attr_getstack`; `IyiThread.adopt`) are there
+because every program that calls C names them: a static executable has no such
+thread, so the key is made and the rest are never called.
 
 What the hosted IR of a real program needed from the back end:
 

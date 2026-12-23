@@ -1388,7 +1388,8 @@ end
 
 # True for the call `IyiThread.program_calls_c?`, whose def is the primitive `iyi_calls_c`. The hosted cleanup
 # replaces it with a literal before codegen (cleanup_transformer.cr:636-646), so an `if` on it compiles one branch
-# and the other names nothing. Only the Linux runtime asks, to choose between libc's thread and a raw `clone`.
+# and the other names nothing. Linux asks to choose between libc's thread and a raw `clone`, and every system to
+# register threads the runtime did not start (IyiThread.adopt), which only C can make.
 def calls_c_question?(low : Lowerer, node : ASTNode) : Bool
   return false unless node.is_a?(Call)
   target = low.analysed.target_def?(node.as(Call))
@@ -1402,11 +1403,11 @@ pub def codegen_branch(low : Lowerer, node : ASTNode, cond_node : ASTNode, then_
   # whose calls clear `address_node`.
   join_address = low.address_node == node.object_id
   if calls_c_question?(low, cond_node)
-    # Hosted's answer, Program#iyi_runs_c?: yes for a program whose own code calls C (MainVisitor#note_c_call). Only
-    # the Linux runtime asks. Yes, a thread is `pthread_create` on the runtime's stack (IyiThread.start_by_libc): from
+    # Hosted's answer, Program#iyi_runs_c?: yes for a program whose own code calls C (MainVisitor#note_c_call). On
+    # Linux, yes: a thread is `pthread_create` on the runtime's stack (IyiThread.start_by_libc): from
     # glibc when the link takes libc, or from the C subset's raw-clone pthread functions when every C name the program
-    # leaves undefined is the subset's (native/driver.iyi `link_native_objects`, rt/libc_linux_x86_64.ir). No, a raw
-    # clone with the TLS block IyiTlsImage makes. Darwin and Windows never ask.
+    # leaves undefined is the subset's (native/driver.iyi `link_native_objects`, rt/libc_linux_x86_64.ir). No: a raw
+    # clone with the TLS block IyiTlsImage makes.
     codegen_folded_branch(low, node, low.analysed.program.iyi_runs_c? ? then_node : else_node, join_address)
     return
   end

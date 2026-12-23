@@ -703,7 +703,7 @@ else
   # Review P1: the subset's pthread_create refuses a NULL attribute and its join keeps no value; a program's own
   # pthread_create runs wrong on it.
   if ! prove_mutation "a program that calls pthread_create itself takes the C subset's" "$REPO/src/compiler/semantic/main_visitor.iyi" \
-    '    if @program.iyi_libc_thread_call.nil? && found.real_name.starts_with?("pthread_") # user-pthread-call' \
+    '    if @program.iyi_libc_thread_call.nil? && libc_thread_function?(found.real_name) # user-pthread-call' \
     '    if false # user-pthread-call' \
     -- mutation_c_threads libc_pthread_user libc "stage one's build of libc_pthread_user is static"; then
     status=1
