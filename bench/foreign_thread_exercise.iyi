@@ -1,0 +1,265 @@
+# Threads iyi did not start that call back into it: a C library's own, made here through the system's
+# calls. `FOREIGN` picks the case, one to a process, since what a case finds may be the program's death.
+#
+#     FOREIGN=held bench/foreign_thread_exercise
+#
+# Run by bench/foreign_thread_exercise.sh, which says what each case holds.
+
+@[Unsafe("starts threads through the system's own calls and shares raw words with them")]
+module foreign_thread_exercise
+
+import std/env::{ENV}
+import std/gc::{GC}
+
+{% if flag?(:win32) %}
+  @[Link("kernel32")]
+  lib LibForeign
+    fun CreateThread(attributes : Void*, stack : UInt64, start : Void*, argument : Void*, flags : Int32, id : Int32*) : Void*
+    fun WaitForSingleObject(handle : Void*, ms : Int32) : Int32
+    fun CloseHandle(handle : Void*) : Int32
+    fun Sleep(ms : Int32)
+    fun GetCurrentProcess : Void*
+    fun GetProcessHandleCount(process : Void*, count : Int32*) : Int32
+    fun leave = exit(status : Int32) : NoReturn
+  end
+{% else %}
+  lib LibForeign
+    fun pthread_create(thread : UInt64*, attributes : Void*, start : Void*, argument : Void*) : Int32
+    fun pthread_join(thread : Void*, value : Void*) : Int32
+    # The set as the runtime declares it on darwin: one program has one signature for a C function.
+    fun pthread_sigmask(how : Int32, set : UInt32*, previous : UInt32*) : Int32
+    fun usleep(us : UInt32) : Int32
+    fun leave = exit(status : Int32) : NoReturn
+  end
+{% end %}
+
+CASE = ENV["FOREIGN"]? || "held"
+
+# The words a thread and the main thread share: where the thread is, and how many strings it read back
+# wrong. They are the main thread's to keep, and hold no pointer.
+STATE  =  0
+ANSWER =  1
+READY  =  1
+GO     =  2
+UNSAID = -1
+
+def pause_a_moment : Nil
+  {% if flag?(:win32) %}
+    LibForeign.Sleep(1)
+  {% else %}
+    LibForeign.usleep(1000_u32)
+  {% end %}
+end
+
+def wait_for(words : Int32*, state : Int32) : Nil
+  while words[STATE] != state
+    pause_a_moment
+  end
+end
+
+def strings(count : Int32, name : String) : Array(String)
+  kept = [] of String
+  count.times { |i| kept << "#{name} #{i}" }
+  kept
+end
+
+def wrong(kept : Array(String), count : Int32, name : String) : Int32
+  bad = 0
+  count.times { |i| bad += 1 if (kept[i]? || "") != "#{name} #{i}" }
+  bad
+end
+
+# Takes the chunks a sweep freed, so that one freed under its holder reads back as something else.
+def churn(count : Int32) : Nil
+  count.times { |i| "#{i} is written over whatever was swept" }
+end
+
+def on_thread(words : Int32*) : Nil
+  case CASE
+  when "held", "masked"
+    {% unless flag?(:win32) %}
+      if CASE == "masked"
+        # On the stack: the thread must not have touched the heap yet.
+        room = uninitialized UInt64[16]
+        every = pointerof(room).as(Pointer(UInt64))
+        16.times { |i| every[i] = 0xFFFFFFFFFFFFFFFF_u64 }
+        # SIG_SETMASK: 2 on Linux, 3 on darwin.
+        LibForeign.pthread_sigmask({{ flag?(:darwin) ? 3 : 2 }}, every.as(Pointer(UInt32)), Pointer(UInt32).new(0_u64))
+      end
+    {% end %}
+    kept = strings(2000, "thread")
+    words[STATE] = READY
+    wait_for(words, GO)
+    churn(60000)
+    words[ANSWER] = wrong(kept, 2000, "thread")
+  when "quiet"
+    # One string on this stack alone, of the size `churn` makes: freed, its chunk holds another whole
+    # string, and reading it is no fault.
+    number = 10000 + words[ANSWER]
+    mine = "#{number} is held by the one thread, nowhere"
+    words[STATE] = READY
+    wait_for(words, GO)
+    words[ANSWER] = mine == "#{number} is held by the one thread, nowhere" ? 0 : 1
+  when "collects"
+    kept = strings(2000, "thread")
+    churn(400000)
+    GC.collect
+    churn(60000)
+    words[ANSWER] = wrong(kept, 2000, "thread")
+  when "first"
+    # Its first word to the heap is a collection.
+    GC.collect
+    words[ANSWER] = 0
+  when "many"
+    kept = strings(200, "thread")
+    churn(3000)
+    words[ANSWER] = wrong(kept, 200, "thread")
+  when "exit"
+    if words[STATE] == GO
+      churn(20000)
+      LibForeign.leave(0)
+    end
+    while true
+      churn(1000)
+    end
+  end
+end
+
+# The address of a proc that closes over nothing is its first word.
+def entry : Void*
+  body = ->(argument : Void*) do
+    on_thread(argument.as(Int32*))
+    Pointer(Void).new(0_u64)
+  end
+  Pointer(Pointer(Void)).new(pointerof(body).address).value
+end
+
+def start(words : Int32*) : Void*
+  none = Pointer(Void).new(0_u64)
+  {% if flag?(:win32) %}
+    LibForeign.CreateThread(none, 0_u64, entry, words.as(Void*), 0, Pointer(Int32).new(0_u64))
+  {% else %}
+    thread = 0_u64
+    raise "pthread_create failed" if LibForeign.pthread_create(pointerof(thread), none, entry, words.as(Void*)) != 0
+    Pointer(Void).new(thread)
+  {% end %}
+end
+
+def join(thread : Void*) : Nil
+  {% if flag?(:win32) %}
+    LibForeign.WaitForSingleObject(thread, -1)
+    LibForeign.CloseHandle(thread)
+  {% else %}
+    LibForeign.pthread_join(thread, Pointer(Void).new(0_u64))
+  {% end %}
+end
+
+def fresh : Int32*
+  words = Pointer(Int32).malloc(2_u64)
+  words[ANSWER] = UNSAID
+  words
+end
+
+def handles : Int32
+  count = 0
+  {% if flag?(:win32) %}
+    LibForeign.GetProcessHandleCount(LibForeign.GetCurrentProcess, pointerof(count))
+  {% end %}
+  count
+end
+
+def lines : Int32
+  count = 0
+  line = IyiThread.first_line
+  while line != 0
+    count += 1
+    line = IyiThread.line_next(line)
+  end
+  count
+end
+
+def caches : Int32
+  count = 0
+  page = IyiHeap.first_cache
+  while page != 0
+    count += 1
+    page = IyiHeap.cache_next(page)
+  end
+  count
+end
+
+def say(what : String, thread : Int32, main : Int32) : Nil
+  puts "#{CASE}: #{what}; read back wrong: #{thread} of the threads', #{main} of the main thread's"
+  exit(thread == 0 && main == 0 ? 0 : 1)
+end
+
+kept = strings(2000, "main")
+case CASE
+when "held", "masked"
+  bad = 0
+  3.times do
+    words = fresh
+    thread = start(words)
+    wait_for(words, READY)
+    3.times { GC.collect }
+    churn(60000)
+    words[STATE] = GO
+    join(thread)
+    3.times { GC.collect }
+    bad += words[ANSWER].abs
+  end
+  say("3 threads held 2,000 strings while the main thread collected", bad, wrong(kept, 2000, "main"))
+when "quiet"
+  bad = 0
+  8.times do |i|
+    words = fresh
+    words[ANSWER] = i
+    thread = start(words)
+    wait_for(words, READY)
+    3.times { GC.collect }
+    churn(60000)
+    words[STATE] = GO
+    join(thread)
+    bad += words[ANSWER].abs
+  end
+  say("8 threads held a string each while the main thread collected", bad, wrong(kept, 2000, "main"))
+when "collects", "first"
+  bad = 0
+  3.times do
+    words = fresh
+    join(start(words))
+    churn(60000)
+    bad += words[ANSWER].abs
+  end
+  say("3 threads collected while the main thread held 2,000 strings", bad, wrong(kept, 2000, "main"))
+when "many"
+  bad = 0
+  before = 0
+  26.times do |round|
+    all = [] of Int32*
+    threads = [] of Void*
+    8.times do
+      words = fresh
+      all << words
+      threads << start(words)
+    end
+    2.times { GC.collect }
+    threads.each { |thread| join(thread) }
+    all.each { |words| bad += words[ANSWER].abs }
+    GC.collect
+    before = handles if round == 0
+  end
+  left = "#{lines} on the stops' list and #{caches} allocator caches after 208 threads, want 1 and 1; #{handles - before} handles more"
+  bad += 1 if lines != 1 || caches != 1 || handles - before > 25
+  say(left, bad, wrong(kept, 2000, "main"))
+when "exit"
+  # Read on every turn: what a thread was handed is this one's to keep.
+  handed = [fresh, fresh, fresh]
+  handed[2][STATE] = GO
+  handed.each { |words| start(words) }
+  while handed[2][STATE] == GO
+    churn(1000)
+  end
+else
+  raise "no case #{CASE}"
+end
