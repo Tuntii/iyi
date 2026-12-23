@@ -2503,6 +2503,16 @@
 
 ### Fixed
 
+- **Windows: the name servers of a DHCP lease that has ended are asked last
+  (#384).** `Resolver.system` read every interface's `DhcpNameServer` in the
+  registry's order and kept the first three. A lease's values stay in the
+  registry after it ends, so an adapter gone for years could fill all three
+  places with servers that no longer answer, and every lookup by name timed
+  out without asking the interface in use. An interface's
+  `LeaseTerminatesTime` is read now, and an ended lease's servers come after
+  every other. `bench/socket_exercise.sh` reads such a registry from a key
+  of its own.
+
 - **A package whose last path segment has a `-` can have its root module
   imported (#328).** `iyi init github.com/me/iyi-web` writes `iyi_web.iyi`,
   the CHANGELOG has said since 0.15.1 that a consumer's `import` reads that

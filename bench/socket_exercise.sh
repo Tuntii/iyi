@@ -675,6 +675,64 @@ refuses_after_close "an empty write after close" closed_write_empty 'puts c.writ
 refuses_after_close "local_port after close" closed_port 'puts c.local_port'
 refuses_after_close "accept after close" closed_accept 'puts l.accept.or_panic.closed?'
 
+# The machine's name servers, from the registry. A DHCP lease that has ended
+# leaves its values behind - on an adapter that is gone, for years - and
+# `Resolver.system` took them in the registry's order: three dead servers
+# filled its three places, the interface in use was never asked, and every
+# lookup timed out (#384). The library copied here reads a key of this
+# gate's own under HKEY_CURRENT_USER in place of the machine's, and a second
+# copy that does not ask when a lease ends has to put the dead ones first.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN* | Windows_NT)
+    echo
+    echo "== the name servers of a DHCP lease that has ended are asked last"
+    hive="iyi-socket-exercise-$$"
+    trap 'reg delete "HKCU\\Software\\$hive" //f > /dev/null 2>&1; rm -rf "$WORK"' EXIT
+    lease() { # lease <interface> <its lease's end in Unix seconds, or none> <name servers>
+      local key="HKCU\\Software\\$hive\\Interfaces\\$1"
+      reg add "$key" //v DhcpIPAddress //d 192.0.2.10 //f > /dev/null &&
+        reg add "$key" //v DhcpNameServer //d "$3" //f > /dev/null &&
+        { [ "$2" = none ] || reg add "$key" //v LeaseTerminatesTime //t REG_DWORD //d "$2" //f > /dev/null; }
+    }
+    printf 'module servers\n\nimport std/socket::{Resolver}\n\nputs Resolver.system.nameservers.join(" ")\n' > "$WORK/servers.iyi"
+    for copy in leases anylease; do
+      mkdir -p "$WORK/$copy/std"
+      cp -R "$REPO/src/std/." "$WORK/$copy/std/"
+      if ! awk -v hive="$hive" -v copy="$copy" '
+        /^    HKEY_LOCAL_MACHINE = / { sub(/0xFFFFFFFF80000002_u64/, "0xFFFFFFFF80000001_u64"); found++ }
+        /^    TCPIP_PARAMETERS  = / { print "    TCPIP_PARAMETERS  = \"Software\\\\" hive "\""; found++; next }
+        /^    TCPIP6_PARAMETERS = / { print "    TCPIP6_PARAMETERS = \"Software\\\\" hive "\\\\6\""; found++; next }
+        /__sys_lease_ended\?\(key\) \? ended : servers/ { if (copy == "anylease") sub(/__sys_lease_ended\?\(key\) \? ended : servers/, "servers"); found++ }
+        { print }
+        END { if (found != 4) exit 3 }' "$REPO/src/std/socket.iyi" > "$WORK/$copy/std/socket.iyi"; then
+        echo "  $copy: the lines this step changes are not where they were"
+        status=1
+      elif ! IYI_PATH="$WORK/$copy${PSEP}$REPO/src" "$IYI" build -o "$WORK/$copy/servers" "$WORK/servers.iyi" > "$WORK/$copy/build.log" 2>&1; then
+        echo "  $copy: the copied library did not build"
+        sed -n '1,12p' "$WORK/$copy/build.log"
+        status=1
+      fi
+    done
+    names() { # names <label> <copy> <the servers it has to answer>
+      local got
+      got="$("$WORK/$2/servers" 2>&1 | tr -d '\r')"
+      if [ "$got" = "$3" ]; then
+        echo "  $1: $got"
+      else
+        echo "  $1: answered '$got', not '$3'"
+        status=1
+      fi
+    }
+    now="$(date +%s)"
+    lease 1 "$((now - 86400))" "192.0.2.1 192.0.2.2 192.0.2.3" || status=1
+    names "every lease ended, so its servers are still asked" leases "192.0.2.1 192.0.2.2 192.0.2.3"
+    lease 2 "$((now + 86400))" "198.51.100.1" || status=1
+    lease 3 none "203.0.113.1" || status=1
+    names "a lease that holds and one with no end go first" leases "198.51.100.1 203.0.113.1 192.0.2.1"
+    names "failure proof: a lease's end not asked about" anylease "192.0.2.1 192.0.2.2 192.0.2.3"
+    ;;
+esac
+
 echo
 if [ "$status" -eq 0 ]; then
   echo "Sockets: connect, accept, message exchange, short reads, closed peer,"
