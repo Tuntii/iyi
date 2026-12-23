@@ -2503,6 +2503,16 @@
 
 ### Fixed
 
+- **PNG, zip, xz, netip, number_format, base32 and eiy can be used in a
+  parallel task.** `g.spawn(unit: :new) { Png.decode(bytes) }` was refused:
+  "reaches `SIGNATURE : Array(UInt8)` (not Share)". Each of these modules
+  reads a table it fills at its initialisation and never writes again, and
+  had no `@[SafeReach]` claim saying so, as base64, compress and json have.
+  20 tables carry it now, one of them `Mail::Message#header`'s, and the
+  compiler proves each. The build cache keeps the verdicts of 19 modules
+  with claims, 12 before. `bench/reach_rule.sh` calls each module from a
+  unit.
+
 - **A package whose last path segment has a `-` can have its root module
   imported (#328).** `iyi init github.com/me/iyi-web` writes `iyi_web.iyi`,
   the CHANGELOG has said since 0.15.1 that a consumer's `import` reads that
